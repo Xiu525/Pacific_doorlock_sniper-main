@@ -1,6 +1,19 @@
 #include <QApplication>
+#include <QTimer>
 #include "mainwindow.h"
 #include <rclcpp/rclcpp.hpp>
+#include <csignal>
+
+// 全局指针，用于信号处理
+static QApplication* g_app = nullptr;
+
+static void signal_handler(int sig)
+{
+    (void)sig;
+    if (g_app) {
+        g_app->quit();
+    }
+}
 
 int main(int argc, char *argv[])
 {
@@ -8,13 +21,30 @@ int main(int argc, char *argv[])
     rclcpp::init(argc, argv);
 
     QApplication a(argc, argv);
+    g_app = &a;
+
     MainWindow w;
     w.show();
 
+    // 安装信号处理器 (必须在 rclcpp::init 之后，覆盖 ROS2 默认的 handler)
+    std::signal(SIGINT, signal_handler);
+    std::signal(SIGTERM, signal_handler);
+
+    // 使用定时器定期检查 ROS2 是否被要求关闭
+    QTimer ros_timer;
+    ros_timer.setInterval(100);
+    QObject::connect(&ros_timer, &QTimer::timeout, [&]() {
+        if (!rclcpp::ok()) {
+            a.quit();
+        }
+    });
+    ros_timer.start();
+
     int ret = a.exec();
 
-    // 可选：确保 ROS2 资源释放（析构函数已处理，这里也可调用）
-    // rclcpp::shutdown(); // 实际上 MainWindow 析构时已调用，但若窗口未正常析构，可加
+    g_app = nullptr;
+    // rclcpp::shutdown 在 MainWindow 析构时调用，这里也确保调用
+    rclcpp::shutdown();
 
     return ret;
 }

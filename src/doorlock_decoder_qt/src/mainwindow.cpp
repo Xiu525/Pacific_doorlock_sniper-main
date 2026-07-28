@@ -4,6 +4,7 @@
 #include <opencv2/imgproc/imgproc.hpp>
 #include <QPixmap>
 #include <QComboBox>
+#include <QDebug>
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent), ui(new Ui::MainWindow)
@@ -18,6 +19,8 @@ MainWindow::MainWindow(QWidget *parent)
     rclcpp::QoS qos_best_effort(rclcpp::KeepLast(10));
     qos_best_effort.best_effort();
 
+    qDebug() << "GUI: Subscribing to /decoded_image/shark and /decoded_image/custom";
+
     // 订阅 Shark UDP 解码画面
     sub_shark = node_->create_subscription<sensor_msgs::msg::Image>(
         "/decoded_image/shark", qos_best_effort,
@@ -28,23 +31,25 @@ MainWindow::MainWindow(QWidget *parent)
         "/decoded_image/custom", qos_best_effort,
         std::bind(&MainWindow::cb_custom, this, std::placeholders::_1));
 
+    qDebug() << "GUI: Subscriptions created, starting spin thread";
+
     // ROS自旋线程
     spin_thread = std::thread([this](){
+        qDebug() << "GUI: Spin thread started";
         rclcpp::spin(node_);
+        qDebug() << "GUI: Spin thread exiting";
     });
 
     // UI刷新定时器 30ms
     connect(&refresh_timer, &QTimer::timeout, this, &MainWindow::update_display);
     refresh_timer.start(30);
 
-    // 下拉切换绑定
-    connect(ui->combo_source, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, &MainWindow::on_source_changed);
+    // 下拉切换绑定（使用 Qt 自动连接，匹配 on_combo_source_currentIndexChanged 命名）
 }
 
 MainWindow::~MainWindow()
 {
-    rclcpp::shutdown();
+    // rclcpp::shutdown() 在 main() 中也调用了，这里确保线程安全退出
     if (spin_thread.joinable())
         spin_thread.join();
     delete ui;
@@ -52,24 +57,33 @@ MainWindow::~MainWindow()
 
 void MainWindow::cb_shark(const sensor_msgs::msg::Image::SharedPtr msg)
 {
+    static int frame_count = 0;
+    if (frame_count == 0) {
+        qDebug() << "GUI: First shark image received:" << msg->width << "x" << msg->height
+                 << "encoding:" << QString::fromStdString(msg->encoding);
+    }
+    frame_count++;
+
     cv::Mat mat(msg->height, msg->width, CV_8UC3, const_cast<uint8_t*>(msg->data.data()));
-    // cv::cvtColor 深拷贝 + BGR->RGB，避免悬空指针
-    cv::Mat rgb;
-    cv::cvtColor(mat, rgb, cv::COLOR_BGR2RGB);
-    display_img = QImage(rgb.data, rgb.cols, rgb.rows, rgb.step, QImage::Format_RGB888).copy();
+    display_img = QImage(mat.data, mat.cols, mat.rows, mat.step, QImage::Format_RGB888).rgbSwapped();
     current_source = SOURCE_SHARK_UDP;
-    last_img_time_ = rclcpp::Time(msg->header.stamp);  // 修复：更新接收时间戳
+    // 修复: 更新接收时间戳，防止 update_display 误判超时并清空图像
+    last_img_time_ = node_->now();
 }
 
 void MainWindow::cb_custom(const sensor_msgs::msg::Image::SharedPtr msg)
 {
+    static int frame_count = 0;
+    if (frame_count == 0) {
+        qDebug() << "GUI: First custom image received:" << msg->width << "x" << msg->height
+                 << "encoding:" << QString::fromStdString(msg->encoding);
+    }
+    frame_count++;
+
     cv::Mat mat(msg->height, msg->width, CV_8UC3, const_cast<uint8_t*>(msg->data.data()));
-    // cv::cvtColor 深拷贝 + BGR->RGB，避免悬空指针
-    cv::Mat rgb;
-    cv::cvtColor(mat, rgb, cv::COLOR_BGR2RGB);
-    display_img = QImage(rgb.data, rgb.cols, rgb.rows, rgb.step, QImage::Format_RGB888).copy();
+    display_img = QImage(mat.data, mat.cols, mat.rows, mat.step, QImage::Format_RGB888).rgbSwapped();
     current_source = SOURCE_CUSTOM_VIDEO;
-    last_img_time_ = rclcpp::Time(msg->header.stamp);
+    last_img_time_ = node_->now();
 }
 
 void MainWindow::update_display()
@@ -81,7 +95,7 @@ void MainWindow::update_display()
     {
         display_img = QImage(); // 清空图像
         ui->label_video->clear(); // 清空控件
-        ui->label_video->setText("No Signal"); // 显示提示文字
+        ui->label_video->setText("No Signal");
         return;
     }
     
@@ -92,7 +106,7 @@ void MainWindow::update_display()
     }
 }
 
-void MainWindow::on_source_changed(int idx)
+void MainWindow::on_combo_source_currentIndexChanged(int idx)
 {
     switch(idx)
     {
