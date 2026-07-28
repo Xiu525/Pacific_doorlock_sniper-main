@@ -28,6 +28,7 @@ sudo apt install -y \
   ros-humble-serial-driver ros-humble-io-context ros-humble-asio-cmake-module ros-humble-udp-driver \
   python3-paho-mqtt python3-protobuf
 ```
+## 这个也是依赖！！！！！！
 - [protobuf](https://subingwen.cn/cpp/protobuf/#1-1-%E6%BA%90%E7%A0%81%E5%AE%89%E8%A3%85)
 
 安装ROS相关依赖,在此路径（/home/rm/Pacific_doorlock_sniper-main）下运行：
@@ -82,6 +83,8 @@ ros2 launch bringup module_qt_gui.launch.py
 gedit .bashrc
 source ~/Pacific_doorlock_sniper-main/install/setup.bash
 ```
+
+测试一定记得关防火墙(双方都是)!!!!
 
 本工程仅为一个演示工程，开发过程中使用了LLM作为辅助。欢迎大家基于这个思路开发更好的自定义客户端。
 

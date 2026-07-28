@@ -52,15 +52,22 @@ MainWindow::~MainWindow()
 
 void MainWindow::cb_shark(const sensor_msgs::msg::Image::SharedPtr msg)
 {
-    cv::Mat mat(msg->height, msg->width, CV_8UC3, msg->data.data());
-    display_img = QImage(mat.data, mat.cols, mat.rows, mat.step, QImage::Format_RGB888).rgbSwapped();
+    cv::Mat mat(msg->height, msg->width, CV_8UC3, const_cast<uint8_t*>(msg->data.data()));
+    // cv::cvtColor 深拷贝 + BGR->RGB，避免悬空指针
+    cv::Mat rgb;
+    cv::cvtColor(mat, rgb, cv::COLOR_BGR2RGB);
+    display_img = QImage(rgb.data, rgb.cols, rgb.rows, rgb.step, QImage::Format_RGB888).copy();
     current_source = SOURCE_SHARK_UDP;
+    last_img_time_ = rclcpp::Time(msg->header.stamp);  // 修复：更新接收时间戳
 }
 
 void MainWindow::cb_custom(const sensor_msgs::msg::Image::SharedPtr msg)
 {
-    cv::Mat mat(msg->height, msg->width, CV_8UC3, msg->data.data());
-    display_img = QImage(mat.data, mat.cols, mat.rows, mat.step, QImage::Format_RGB888).rgbSwapped();
+    cv::Mat mat(msg->height, msg->width, CV_8UC3, const_cast<uint8_t*>(msg->data.data()));
+    // cv::cvtColor 深拷贝 + BGR->RGB，避免悬空指针
+    cv::Mat rgb;
+    cv::cvtColor(mat, rgb, cv::COLOR_BGR2RGB);
+    display_img = QImage(rgb.data, rgb.cols, rgb.rows, rgb.step, QImage::Format_RGB888).copy();
     current_source = SOURCE_CUSTOM_VIDEO;
     last_img_time_ = rclcpp::Time(msg->header.stamp);
 }
@@ -69,11 +76,12 @@ void MainWindow::update_display()
 {
     // 检查图像是否超时（超过 2 秒没收到新图，视为断流）
     rclcpp::Time now = this->node_->now();
-    if (!display_img.isNull() && (now - last_img_time_).seconds() > 2.0)
+    rclcpp::Duration elapsed = now - last_img_time_;
+    if (!display_img.isNull() && last_img_time_.nanoseconds() > 0 && elapsed.seconds() > 2.0)
     {
         display_img = QImage(); // 清空图像
         ui->label_video->clear(); // 清空控件
-        ui->label_video->setText("No Signal (Custom)"); // 显示提示文字（可选）
+        ui->label_video->setText("No Signal"); // 显示提示文字
         return;
     }
     
